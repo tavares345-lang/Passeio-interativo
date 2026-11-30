@@ -1,3 +1,5 @@
+export type AppLanguage = 'pt' | 'en';
+
 export type TourCategoryId =
   | 'highlights'
   | 'architecture'

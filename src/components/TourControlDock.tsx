@@ -9,9 +9,12 @@ import {
   Play,
 } from 'lucide-react';
 import React from 'react';
-import type {CameraPreset, CameraTelemetry} from '../types/tour';
+import {UI_COPY} from '../i18n/translations';
+import type {AppLanguage, CameraPreset, CameraTelemetry} from '../types/tour';
 
 interface TourControlDockProps {
+  lang: AppLanguage;
+  onChangeLanguage: (lang: AppLanguage) => void;
   currentIndex: number;
   totalStops: number;
   currentPlaceName: string | null;
@@ -34,13 +37,11 @@ interface TourControlDockProps {
   telemetry: CameraTelemetry | null;
 }
 
-const PRESETS: {id: CameraPreset; label: string}[] = [
-  {id: 'aerial', label: 'Panorâmica'},
-  {id: 'cinematic', label: 'Voo Médio'},
-  {id: 'close', label: 'Aproximada'},
-];
+const PRESET_IDS: CameraPreset[] = ['aerial', 'cinematic', 'close'];
 
 export const TourControlDock: React.FC<TourControlDockProps> = ({
+  lang,
+  onChangeLanguage,
   currentIndex,
   totalStops,
   currentPlaceName,
@@ -62,6 +63,9 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
   onTogglePanels,
   telemetry,
 }) => {
+  const copy = UI_COPY[lang];
+  const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+
   return (
     <div className="pointer-events-auto flex flex-col items-center gap-2">
       {/* Compact Camera Telemetry Bar */}
@@ -69,19 +73,21 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
         <div className="hidden items-center gap-3 rounded-lg border border-white/10 bg-[#0E1114]/78 px-3 py-1 text-[11px] text-slate-300 backdrop-blur-md sm:flex">
           <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
             <Compass className="h-3 w-3 text-sky-400" aria-hidden="true" />
-            Rumo {Math.round(((telemetry.heading % 360) + 360) % 360)}°
+            {copy.telemetryHeading}{' '}
+            {Math.round(((telemetry.heading % 360) + 360) % 360)}°
           </span>
           <span aria-hidden="true" className="text-slate-600">
             ·
           </span>
           <span className="font-mono tabular-nums">
-            Inclinação {Math.round(telemetry.tilt)}°
+            {copy.telemetryTilt} {Math.round(telemetry.tilt)}°
           </span>
           <span aria-hidden="true" className="text-slate-600">
             ·
           </span>
           <span className="font-mono tabular-nums">
-            Alcance {Math.round(telemetry.range).toLocaleString('pt-BR')} m
+            {copy.telemetryRange}{' '}
+            {Math.round(telemetry.range).toLocaleString(locale)} m
           </span>
         </div>
       )}
@@ -94,7 +100,7 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
             type="button"
             onClick={onPrevStop}
             disabled={totalStops === 0}
-            aria-label="Parada anterior"
+            aria-label={copy.prevStopAria}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white transition-colors hover:bg-white/12 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -113,12 +119,12 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
             {isAutoPlaying ? (
               <>
                 <Pause className="h-3.5 w-3.5" />
-                <span>Pausar passeio</span>
+                <span>{copy.pauseTour}</span>
               </>
             ) : (
               <>
                 <Play className="h-3.5 w-3.5" />
-                <span>Passeio guiado</span>
+                <span>{copy.guidedTour}</span>
               </>
             )}
           </button>
@@ -127,7 +133,7 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
             type="button"
             onClick={onNextStop}
             disabled={totalStops === 0}
-            aria-label="Próxima parada"
+            aria-label={copy.nextStopAria}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white transition-colors hover:bg-white/12 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             <ChevronRight className="h-4 w-4" />
@@ -151,20 +157,20 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
         {/* Camera Presets */}
         {viewDimension === '3d' && (
           <div className="hidden items-center gap-1 rounded-lg bg-white/6 p-1 lg:flex">
-            {PRESETS.map((preset) => {
-              const active = cameraPreset === preset.id;
+            {PRESET_IDS.map((presetId) => {
+              const active = cameraPreset === presetId;
               return (
                 <button
-                  key={preset.id}
+                  key={presetId}
                   type="button"
-                  onClick={() => onChangeCameraPreset(preset.id)}
+                  onClick={() => onChangeCameraPreset(presetId)}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-sky-400 ${
                     active
                       ? 'bg-white/16 text-white'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {preset.label}
+                  {copy.presets[presetId]}
                 </button>
               );
             })}
@@ -176,11 +182,12 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
           <button
             type="button"
             onClick={onToggleMapStyleMode}
-            title="Alternar rótulos das ruas no mapa"
             className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-medium whitespace-nowrap text-slate-200 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             <Layers className="h-3.5 w-3.5 text-sky-400" />
-            <span>{mapStyleMode === 'HYBRID' ? 'Híbrido' : 'Satélite'}</span>
+            <span>
+              {mapStyleMode === 'HYBRID' ? copy.hybrid : copy.satellite}
+            </span>
           </button>
 
           {viewDimension === '2d' && hasSelectedPlace && (
@@ -194,7 +201,7 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
               }`}
             >
               <Compass className="h-3.5 w-3.5 text-sky-400" />
-              <span>{streetViewOpen ? 'Mapa Aéreo' : 'Visão 360°'}</span>
+              <span>{streetViewOpen ? copy.aerialMap : copy.view360}</span>
             </button>
           )}
 
@@ -204,27 +211,36 @@ export const TourControlDock: React.FC<TourControlDockProps> = ({
               onClick={onToggleViewDimension}
               className="flex h-9 items-center rounded-lg border border-white/10 bg-white/5 px-3 font-mono text-xs font-medium whitespace-nowrap text-slate-200 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
             >
-              {viewDimension === '3d' ? 'Ver 2D' : 'Ver 3D'}
+              {viewDimension === '3d' ? copy.view2D : copy.view3D}
             </button>
           )}
 
           <button
             type="button"
             onClick={onTogglePanels}
-            aria-label={panelsVisible ? 'Ocultar painéis' : 'Mostrar guia'}
+            aria-label={panelsVisible ? copy.cinemaMode : copy.showGuide}
             className="flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-medium whitespace-nowrap text-slate-200 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             {panelsVisible ? (
               <>
                 <EyeOff className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Modo Cinema</span>
+                <span className="hidden sm:inline">{copy.cinemaMode}</span>
               </>
             ) : (
               <>
                 <Eye className="h-3.5 w-3.5" />
-                <span>Mostrar Guia</span>
+                <span>{copy.showGuide}</span>
               </>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeLanguage(lang === 'pt' ? 'en' : 'pt')}
+            aria-label={copy.languageToggleAria}
+            className="flex h-9 items-center rounded-lg border border-white/10 bg-white/5 px-2.5 font-mono text-xs font-semibold uppercase text-sky-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
+          >
+            {lang === 'pt' ? 'PT' : 'EN'}
           </button>
         </div>
       </div>

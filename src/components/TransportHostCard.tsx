@@ -1,19 +1,14 @@
 import {CarFront, Compass, Pencil, RotateCcw, X} from 'lucide-react';
-import React, {useState} from 'react';
-import type {TransportHostProfile} from '../types/tour';
-
-export const DEFAULT_TRANSPORT_HOST: TransportHostProfile = {
-  organizationName: 'Minas Transfer & Receptivo Executivo',
-  driverName: 'Motorista Particular Credenciado',
-  serviceTagline:
-    'Traslados privativos, city tour e rotas históricas por Minas Gerais',
-  shortBio:
-    'Olá! Conduzimos seu passeio por Belo Horizonte e pelas cidades históricas de Minas Gerais com conforto, pontualidade e roteiro personalizado.',
-  tourPrompt:
-    'Aproveite o trajeto para usar este passeio interativo: explore os pontos turísticos no mapa e em 360°, ouça o guia de áudio e escolha suas próximas paradas.',
-};
+import React, {useEffect, useState} from 'react';
+import {
+  DEFAULT_TRANSPORT_HOST_BY_LANG,
+  UI_COPY,
+} from '../i18n/translations';
+import type {AppLanguage, TransportHostProfile} from '../types/tour';
 
 interface TransportHostCardProps {
+  lang: AppLanguage;
+  onChangeLanguage: (lang: AppLanguage) => void;
   isOpen: boolean;
   profile: TransportHostProfile;
   onSaveProfile: (next: TransportHostProfile) => void;
@@ -22,14 +17,24 @@ interface TransportHostCardProps {
 }
 
 export const TransportHostCard: React.FC<TransportHostCardProps> = ({
+  lang,
+  onChangeLanguage,
   isOpen,
   profile,
   onSaveProfile,
   onResetProfile,
   onClose,
 }) => {
+  const copy = UI_COPY[lang];
+  const defaultHost = DEFAULT_TRANSPORT_HOST_BY_LANG[lang];
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState<TransportHostProfile>(profile);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setDraft(profile);
+    }
+  }, [profile, isEditing, isOpen]);
 
   if (!isOpen) return null;
 
@@ -42,12 +47,11 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
     e.preventDefault();
     onSaveProfile({
       organizationName:
-        draft.organizationName.trim() || DEFAULT_TRANSPORT_HOST.organizationName,
-      driverName: draft.driverName.trim() || DEFAULT_TRANSPORT_HOST.driverName,
-      serviceTagline:
-        draft.serviceTagline.trim() || DEFAULT_TRANSPORT_HOST.serviceTagline,
-      shortBio: draft.shortBio.trim() || DEFAULT_TRANSPORT_HOST.shortBio,
-      tourPrompt: draft.tourPrompt.trim() || DEFAULT_TRANSPORT_HOST.tourPrompt,
+        draft.organizationName.trim() || defaultHost.organizationName,
+      driverName: draft.driverName.trim() || defaultHost.driverName,
+      serviceTagline: draft.serviceTagline.trim() || defaultHost.serviceTagline,
+      shortBio: draft.shortBio.trim() || defaultHost.shortBio,
+      tourPrompt: draft.tourPrompt.trim() || defaultHost.tourPrompt,
     });
     setIsEditing(false);
   };
@@ -56,7 +60,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Apresentação do transporte turístico"
+      aria-label={copy.hostDialogAria}
       className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-[#090C10]/65 p-4 backdrop-blur-sm"
     >
       <div className="w-full max-w-md overflow-hidden rounded-2xl border border-white/15 bg-[#0E1114]/95 shadow-2xl">
@@ -68,7 +72,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
             </div>
             <div>
               <p className="font-mono text-[11px] font-medium tracking-wide text-sky-300 uppercase">
-                Seu transporte turístico
+                {copy.hostEyebrow}
               </p>
               <h2 className="font-display mt-0.5 text-lg leading-snug font-semibold text-white">
                 {profile.organizationName}
@@ -79,13 +83,38 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div
+              role="group"
+              aria-label={copy.languageToggleAria}
+              className="flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5"
+            >
+              {(['pt', 'en'] as const).map((code) => {
+                const active = lang === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => onChangeLanguage(code)}
+                    aria-pressed={active}
+                    className={`font-mono rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase transition-colors focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                      active
+                        ? 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {code}
+                  </button>
+                );
+              })}
+            </div>
+
             {!isEditing && (
               <button
                 type="button"
                 onClick={handleStartEdit}
-                title="Personalizar apresentação"
-                aria-label="Personalizar apresentação do motorista ou empresa"
+                title={copy.hostEditTitle}
+                aria-label={copy.hostEditTitle}
                 className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -94,7 +123,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Fechar apresentação"
+              aria-label={copy.hostCloseAria}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
             >
               <X className="h-4 w-4" />
@@ -107,7 +136,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
           <form onSubmit={handleSubmit} className="space-y-3 p-5">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Empresa ou serviço
+                {copy.hostFieldOrg}
               </label>
               <input
                 type="text"
@@ -125,7 +154,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Motorista / Responsável
+                  {copy.hostFieldDriver}
                 </label>
                 <input
                   type="text"
@@ -141,7 +170,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-300">
-                  Especialidade
+                  {copy.hostFieldTagline}
                 </label>
                 <input
                   type="text"
@@ -159,7 +188,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Apresentação curta
+                {copy.hostFieldBio}
               </label>
               <textarea
                 rows={2}
@@ -173,7 +202,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
 
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Convite para o passeio interativo
+                {copy.hostFieldPrompt}
               </label>
               <textarea
                 rows={2}
@@ -190,13 +219,13 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
                 type="button"
                 onClick={() => {
                   onResetProfile();
-                  setDraft(DEFAULT_TRANSPORT_HOST);
+                  setDraft(defaultHost);
                   setIsEditing(false);
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/5 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Padrão
+                {copy.hostResetDefault}
               </button>
 
               <div className="flex items-center gap-2">
@@ -205,13 +234,13 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
                   onClick={() => setIsEditing(false)}
                   className="rounded-lg border border-white/12 px-3.5 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
                 >
-                  Cancelar
+                  {copy.cancel}
                 </button>
                 <button
                   type="submit"
                   className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400"
                 >
-                  Salvar apresentação
+                  {copy.save}
                 </button>
               </div>
             </div>
@@ -236,7 +265,7 @@ export const TransportHostCard: React.FC<TransportHostCardProps> = ({
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-sky-400 focus-visible:outline-2 focus-visible:outline-sky-300"
             >
               <Compass className="h-4 w-4" />
-              Explorar passeio interativo
+              {copy.exploreTourCta}
             </button>
           </div>
         )}

@@ -1,21 +1,26 @@
 import {useMapsLibrary} from '@vis.gl/react-google-maps';
 import {Loader2, Search, X} from 'lucide-react';
 import React, {useEffect, useRef, useState} from 'react';
+import {UI_COPY} from '../i18n/translations';
 import {
   checkQuotaError,
+  getGoogleLanguageCode,
   mapGooglePlaceToTourPlace,
 } from '../services/placesTourService';
-import type {TourPlace} from '../types/tour';
+import type {AppLanguage, TourPlace} from '../types/tour';
 
 interface SearchBarProps {
+  lang: AppLanguage;
   biasCenter?: {lat: number; lng: number} | null;
   onSelectPlace: (place: TourPlace) => void;
 }
 
 export const SearchBar: React.FC<SearchBarProps> = ({
+  lang,
   biasCenter,
   onSelectPlace,
 }) => {
+  const copy = UI_COPY[lang];
   const placesLib = useMapsLibrary('places');
   const [query, setQuery] = useState('');
   const [suggestions, setSuggestions] = useState<
@@ -60,7 +65,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           input: trimmed,
           sessionToken: sessionTokenRef.current,
           includedRegionCodes: ['br'],
-          language: 'pt-BR',
+          language: getGoogleLanguageCode(lang),
           region: 'br',
           ...(biasCenter
             ? {
@@ -86,7 +91,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     }, 320);
 
     return () => window.clearTimeout(timer);
-  }, [query, placesLib, biasCenter]);
+  }, [query, placesLib, biasCenter, lang]);
 
   const handleChooseSuggestion = async (
     suggestion: google.maps.places.AutocompleteSuggestion
@@ -97,6 +102,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
     setIsSelecting(true);
     try {
       const place = prediction.toPlace();
+      place.requestedLanguage = getGoogleLanguageCode(lang);
+      place.requestedRegion = 'br';
       await place.fetchFields({
         fields: [
           'id',
@@ -113,7 +120,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           'googleMapsURI',
         ],
       });
-      const mapped = mapGooglePlaceToTourPlace(place, false);
+      const mapped = mapGooglePlaceToTourPlace(place, false, lang);
       if (mapped) {
         onSelectPlace(mapped);
         setQuery('');
@@ -142,8 +149,8 @@ export const SearchBar: React.FC<SearchBarProps> = ({
           onFocus={() => {
             if (suggestions.length > 0) setIsOpen(true);
           }}
-          placeholder="Buscar lugar em Belo Horizonte..."
-          aria-label="Buscar lugar em Belo Horizonte"
+          placeholder={copy.searchPlaceholder}
+          aria-label={copy.searchAriaLabel}
           className="w-full rounded-lg border border-white/12 bg-white/5 py-2.5 pr-9 pl-9 text-sm text-white placeholder-slate-400 transition-colors focus:border-sky-400/70 focus:bg-white/10 focus:outline-none"
         />
         {(isSearching || isSelecting) && (
@@ -157,7 +164,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
               setSuggestions([]);
               setIsOpen(false);
             }}
-            aria-label="Limpar busca"
+            aria-label={copy.clearSearchAria}
             className="absolute right-2.5 rounded p-1 text-slate-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
           >
             <X className="h-3.5 w-3.5" />

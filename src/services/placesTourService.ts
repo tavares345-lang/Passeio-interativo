@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   OpeningPeriodSummary,
   RouteSegmentInfo,
   TourCategory,
@@ -6,6 +7,10 @@ import type {
   TourPlace,
   TravelTips,
 } from '../types/tour';
+
+export function getGoogleLanguageCode(lang: AppLanguage): string {
+  return lang === 'pt' ? 'pt-BR' : 'en';
+}
 
 export const TOUR_CATEGORIES: TourCategory[] = [
   {
@@ -45,14 +50,14 @@ export const TOUR_CATEGORIES: TourCategory[] = [
 ];
 
 const HISTORIC_CITIES_QUERIES = [
-  'Ouro Preto, Minas Gerais, Brasil',
-  'Tiradentes, Minas Gerais, Brasil',
-  'Mariana, Minas Gerais, Brasil',
-  'Diamantina, Minas Gerais, Brasil',
-  'São João del-Rei, Minas Gerais, Brasil',
-  'Congonhas, Minas Gerais, Brasil',
-  'Sabará, Minas Gerais, Brasil',
-  'Serro, Minas Gerais, Brasil',
+  'Ouro Preto Minas Gerais turismo centro histórico',
+  'Tiradentes Minas Gerais turismo centro histórico',
+  'Mariana Minas Gerais turismo centro histórico',
+  'Diamantina Minas Gerais turismo centro histórico',
+  'São João del Rei Minas Gerais turismo centro histórico',
+  'Congonhas Minas Gerais turismo santuário centro histórico',
+  'Sabará Minas Gerais turismo centro histórico',
+  'Serro Minas Gerais turismo centro histórico',
 ];
 
 export const BH_AERIAL_FALLBACK_IMAGE =
@@ -90,7 +95,8 @@ export function checkQuotaError(err: unknown): boolean {
 
 export function mapGooglePlaceToTourPlace(
   place: google.maps.places.Place,
-  detailsLoaded = false
+  detailsLoaded = false,
+  lang: AppLanguage = 'pt'
 ): TourPlace | null {
   if (!place.location) return null;
   const loc = place.location.toJSON();
@@ -111,8 +117,12 @@ export function mapGooglePlaceToTourPlace(
 
   return {
     id: place.id,
-    displayName: place.displayName || 'Local em Belo Horizonte',
-    formattedAddress: place.formattedAddress || 'Belo Horizonte, MG',
+    displayName:
+      place.displayName ||
+      (lang === 'pt' ? 'Local em Minas Gerais' : 'Place in Minas Gerais'),
+    formattedAddress:
+      place.formattedAddress ||
+      (lang === 'pt' ? 'Minas Gerais, Brasil' : 'Minas Gerais, Brazil'),
     location: {
       lat: loc.lat,
       lng: loc.lng,
@@ -133,14 +143,24 @@ export function mapGooglePlaceToTourPlace(
   };
 }
 
-const categoryCache: Partial<Record<TourCategoryId, TourPlace[]>> = {};
-let featuredFeiraHippieCache: TourPlace | null = null;
+const categoryCache: Record<
+  AppLanguage,
+  Partial<Record<TourCategoryId, TourPlace[]>>
+> = {
+  pt: {},
+  en: {},
+};
+const featuredFeiraHippieCache: Record<AppLanguage, TourPlace | null> = {
+  pt: null,
+  en: null,
+};
 
 async function fetchFeiraHippiePlace(
-  placesLib: google.maps.PlacesLibrary
+  placesLib: google.maps.PlacesLibrary,
+  lang: AppLanguage
 ): Promise<TourPlace | null> {
-  if (featuredFeiraHippieCache) {
-    return featuredFeiraHippieCache;
+  if (featuredFeiraHippieCache[lang]) {
+    return featuredFeiraHippieCache[lang];
   }
 
   try {
@@ -162,7 +182,7 @@ async function fetchFeiraHippiePlace(
         'photos',
         'googleMapsURI',
       ],
-      language: 'pt-BR',
+      language: getGoogleLanguageCode(lang),
       region: 'br',
       maxResultCount: 1,
       internalUsageAttributionIds: [ATTRIBUTION_ID],
@@ -172,9 +192,9 @@ async function fetchFeiraHippiePlace(
     const first = places?.[0];
     if (!first) return null;
 
-    const mapped = mapGooglePlaceToTourPlace(first, false);
+    const mapped = mapGooglePlaceToTourPlace(first, false, lang);
     if (mapped) {
-      featuredFeiraHippieCache = mapped;
+      featuredFeiraHippieCache[lang] = mapped;
     }
     return mapped;
   } catch (err) {
@@ -184,7 +204,8 @@ async function fetchFeiraHippiePlace(
 }
 
 async function fetchHistoricCitiesPlaces(
-  placesLib: google.maps.PlacesLibrary
+  placesLib: google.maps.PlacesLibrary,
+  lang: AppLanguage
 ): Promise<TourPlace[]> {
   const fields = [
     'id',
@@ -201,34 +222,74 @@ async function fetchHistoricCitiesPlaces(
     'googleMapsURI',
   ];
 
-  const results = await Promise.all(
-    HISTORIC_CITIES_QUERIES.map(async (textQuery) => {
-      try {
-        const request: google.maps.places.SearchByTextRequest & {
-          internalUsageAttributionIds?: string[];
-        } = {
-          textQuery,
-          fields,
-          language: 'pt-BR',
-          region: 'br',
-          maxResultCount: 1,
-          internalUsageAttributionIds: [ATTRIBUTION_ID],
-        };
-        const {places} = await placesLib.Place.searchByText(request);
-        const first = places?.[0];
-        return first ? mapGooglePlaceToTourPlace(first, false) : null;
-      } catch (err) {
-        if (checkQuotaError(err)) {
-          throw err;
+  const collected: TourPlace[] = [];
+  let lastError: unknown = null;
+
+  for (let i = 0; i < HISTORIC_CITIES_QUERIES.length; i += 2) {
+    const batch = HISTORIC_CITIES_QUERIES.slice(i, i + 2);
+    const batchResults = await Promise.all(
+      batch.map(async (textQuery) => {
+        try {
+          const request: google.maps.places.SearchByTextRequest & {
+            internalUsageAttributionIds?: string[];
+          } = {
+            textQuery,
+            fields,
+            language: getGoogleLanguageCode(lang),
+            region: 'br',
+            maxResultCount: 1,
+            internalUsageAttributionIds: [ATTRIBUTION_ID],
+          };
+          const {places} = await placesLib.Place.searchByText(request);
+          const first = places?.[0];
+          return first ? mapGooglePlaceToTourPlace(first, false, lang) : null;
+        } catch (err) {
+          if (checkQuotaError(err)) {
+            throw err;
+          }
+          lastError = err;
+          return null;
         }
-        return null;
+      })
+    );
+
+    for (const item of batchResults) {
+      if (item) collected.push(item);
+    }
+  }
+
+  if (collected.length === 0) {
+    const fallbackRequest: google.maps.places.SearchByTextRequest & {
+      internalUsageAttributionIds?: string[];
+    } = {
+      textQuery:
+        'pontos turísticos cidades históricas Minas Gerais Ouro Preto Tiradentes Mariana',
+      fields,
+      language: getGoogleLanguageCode(lang),
+      region: 'br',
+      maxResultCount: 10,
+      internalUsageAttributionIds: [ATTRIBUTION_ID],
+    };
+
+    try {
+      const {places} = await placesLib.Place.searchByText(fallbackRequest);
+      for (const p of places ?? []) {
+        const mapped = mapGooglePlaceToTourPlace(p, false, lang);
+        if (mapped) collected.push(mapped);
       }
-    })
-  );
+    } catch (err) {
+      checkQuotaError(err);
+      throw err;
+    }
+  }
+
+  if (collected.length === 0 && lastError) {
+    throw lastError;
+  }
 
   const seen = new Set<string>();
-  return results.filter((p): p is TourPlace => {
-    if (!p || seen.has(p.id)) return false;
+  return collected.filter((p) => {
+    if (seen.has(p.id)) return false;
     seen.add(p.id);
     return true;
   });
@@ -236,9 +297,10 @@ async function fetchHistoricCitiesPlaces(
 
 export async function fetchTourPlacesByCategory(
   placesLib: google.maps.PlacesLibrary,
-  categoryId: TourCategoryId
+  categoryId: TourCategoryId,
+  lang: AppLanguage = 'pt'
 ): Promise<TourPlace[]> {
-  const cached = categoryCache[categoryId];
+  const cached = categoryCache[lang][categoryId];
   if (cached && cached.length > 0) {
     return cached;
   }
@@ -248,9 +310,9 @@ export async function fetchTourPlacesByCategory(
 
   try {
     if (categoryId === 'historic_cities') {
-      const cities = await fetchHistoricCitiesPlaces(placesLib);
+      const cities = await fetchHistoricCitiesPlaces(placesLib, lang);
       if (cities.length > 0) {
-        categoryCache[categoryId] = cities;
+        categoryCache[lang][categoryId] = cities;
       }
       return cities;
     }
@@ -273,7 +335,7 @@ export async function fetchTourPlacesByCategory(
         'photos',
         'googleMapsURI',
       ],
-      language: 'pt-BR',
+      language: getGoogleLanguageCode(lang),
       region: 'br',
       maxResultCount: 10,
       internalUsageAttributionIds: [ATTRIBUTION_ID],
@@ -282,12 +344,12 @@ export async function fetchTourPlacesByCategory(
     const [{places}, feiraHippie] = await Promise.all([
       placesLib.Place.searchByText(request),
       categoryId === 'highlights'
-        ? fetchFeiraHippiePlace(placesLib)
+        ? fetchFeiraHippiePlace(placesLib, lang)
         : Promise.resolve(null),
     ]);
 
     const mapped = (places ?? [])
-      .map((p) => mapGooglePlaceToTourPlace(p, false))
+      .map((p) => mapGooglePlaceToTourPlace(p, false, lang))
       .filter((p): p is TourPlace => p !== null);
 
     if (feiraHippie) {
@@ -299,7 +361,7 @@ export async function fetchTourPlacesByCategory(
     }
 
     if (mapped.length > 0) {
-      categoryCache[categoryId] = mapped;
+      categoryCache[lang][categoryId] = mapped;
     }
     return mapped;
   } catch (err) {
@@ -309,11 +371,14 @@ export async function fetchTourPlacesByCategory(
 }
 
 export async function enrichPlaceDetails(
-  tourPlace: TourPlace
+  tourPlace: TourPlace,
+  lang: AppLanguage = 'pt'
 ): Promise<TourPlace> {
   if (tourPlace.detailsLoaded) return tourPlace;
 
   try {
+    tourPlace.rawPlace.requestedLanguage = getGoogleLanguageCode(lang);
+    tourPlace.rawPlace.requestedRegion = 'br';
     await tourPlace.rawPlace.fetchFields({
       fields: [
         'formattedAddress',
@@ -333,7 +398,7 @@ export async function enrichPlaceDetails(
       .isOpen()
       .catch(() => null as boolean | null);
 
-    const updated = mapGooglePlaceToTourPlace(tourPlace.rawPlace, true);
+    const updated = mapGooglePlaceToTourPlace(tourPlace.rawPlace, true, lang);
     if (!updated) return tourPlace;
 
     return {
@@ -352,7 +417,8 @@ export async function enrichPlaceDetails(
 export async function compute3DRouteSegment(
   routesLib: google.maps.RoutesLibrary,
   origin: TourPlace,
-  destination: TourPlace
+  destination: TourPlace,
+  lang: AppLanguage = 'pt'
 ): Promise<RouteSegmentInfo | null> {
   try {
     const response = await routesLib.Route.computeRoutes({
@@ -360,7 +426,7 @@ export async function compute3DRouteSegment(
       destination: destination.location,
       travelMode: 'DRIVING',
       fields: ['path', 'distanceMeters', 'durationMillis', 'localizedValues'],
-      language: 'pt-BR',
+      language: getGoogleLanguageCode(lang),
       region: 'br',
     });
 
@@ -377,7 +443,11 @@ export async function compute3DRouteSegment(
     const distanceText =
       route.localizedValues?.distance ||
       (distMeters >= 1000
-        ? `${(distMeters / 1000).toFixed(1).replace('.', ',')} km`
+        ? `${
+            lang === 'pt'
+              ? (distMeters / 1000).toFixed(1).replace('.', ',')
+              : (distMeters / 1000).toFixed(1)
+          } km`
         : `${Math.round(distMeters)} m`);
     const durationMin = Math.max(1, Math.round(durMillis / 60000));
     const durationText =
@@ -406,11 +476,24 @@ const DAY_NAMES_PLURAL_PT = [
   'Aos sábados',
 ];
 
-function formatMinutesPt(totalMinutes: number): string {
+const DAY_NAMES_PLURAL_EN = [
+  'On Sundays',
+  'On Mondays',
+  'On Tuesdays',
+  'On Wednesdays',
+  'On Thursdays',
+  'On Fridays',
+  'On Saturdays',
+];
+
+function formatMinutesLocalized(totalMinutes: number, lang: AppLanguage): string {
   const normalized = ((totalMinutes % 1440) + 1440) % 1440;
   const h = Math.floor(normalized / 60);
   const m = normalized % 60;
   const hh = String(h).padStart(2, '0');
+  if (lang === 'en') {
+    return `${hh}:${String(m).padStart(2, '0')}`;
+  }
   return m > 0 ? `${hh}h${String(m).padStart(2, '0')}` : `${hh}h`;
 }
 
@@ -426,7 +509,13 @@ function clampWindow(
   return [s, e];
 }
 
-export function deriveTravelTips(place: TourPlace): TravelTips {
+export function deriveTravelTips(
+  place: TourPlace,
+  lang: AppLanguage = 'pt'
+): TravelTips {
+  const isEn = lang === 'en';
+  const fmt = (mins: number) => formatMinutesLocalized(mins, lang);
+
   const allTypes = new Set(
     [place.primaryType, ...(place.types ?? [])]
       .filter((t): t is string => Boolean(t))
@@ -501,8 +590,7 @@ export function deriveTravelTips(place: TourPlace): TravelTips {
   if (periods.length > 0 && !isAlwaysOpen) {
     const weekendPeriod =
       periods.find((p) => p.openDay === 0 || p.openDay === 6) ?? periods[0];
-    const openMin =
-      weekendPeriod.openHour * 60 + weekendPeriod.openMinute;
+    const openMin = weekendPeriod.openHour * 60 + weekendPeriod.openMinute;
     const rawCloseMin =
       weekendPeriod.closeHour !== null
         ? weekendPeriod.closeHour * 60 + (weekendPeriod.closeMinute ?? 0)
@@ -511,120 +599,206 @@ export function deriveTravelTips(place: TourPlace): TravelTips {
       rawCloseMin <= openMin ? rawCloseMin + 1440 : rawCloseMin;
 
     if (openDays.length === 1) {
-      const dayLabel =
-        DAY_NAMES_PLURAL_PT[openDays[0]] || 'Nos dias de funcionamento';
+      const dayLabel = isEn
+        ? DAY_NAMES_PLURAL_EN[openDays[0]] || 'On open days'
+        : DAY_NAMES_PLURAL_PT[openDays[0]] || 'Nos dias de funcionamento';
       const rushStart = Math.min(openMin + 90, Math.max(openMin, closeMin - 90));
       const rushEnd = Math.min(closeMin - 30, rushStart + 180);
-      peakHours = `${dayLabel}, entre ${formatMinutesPt(rushStart)} e ${formatMinutesPt(rushEnd)} (funcionamento de ${formatMinutesPt(openMin)} às ${formatMinutesPt(closeMin)})`;
-      quietWindow = `Logo na abertura, a partir das ${formatMinutesPt(openMin)}, para circular com mais tranquilidade`;
+      peakHours = isEn
+        ? `${dayLabel}, between ${fmt(rushStart)} and ${fmt(rushEnd)} (open ${fmt(openMin)}–${fmt(closeMin)})`
+        : `${dayLabel}, entre ${fmt(rushStart)} e ${fmt(rushEnd)} (funcionamento de ${fmt(openMin)} às ${fmt(closeMin)})`;
+      quietWindow = isEn
+        ? `Right at opening (${fmt(openMin)}) for a calmer visit`
+        : `Logo na abertura, a partir das ${fmt(openMin)}, para circular com mais tranquilidade`;
     } else {
       const hasWeekend = openDays.some((d) => d === 0 || d === 6);
-      const dayPrefix = hasWeekend ? 'Sábados e domingos' : 'Dias de maior movimento';
+      const dayPrefix = isEn
+        ? hasWeekend
+          ? 'Saturdays & Sundays'
+          : 'Busiest open days'
+        : hasWeekend
+          ? 'Sábados e domingos'
+          : 'Dias de maior movimento';
 
       if (isCafe) {
         const morning = clampWindow(9 * 60, 11 * 60, openMin, closeMin);
         const afternoon = clampWindow(16 * 60, 18 * 60 + 30, openMin, closeMin);
         const windows = [morning, afternoon]
           .filter((w): w is [number, number] => w !== null)
-          .map((w) => `${formatMinutesPt(w[0])}–${formatMinutesPt(w[1])}`);
+          .map((w) => `${fmt(w[0])}–${fmt(w[1])}`);
         peakHours =
           windows.length > 0
-            ? `${dayPrefix}, das ${windows.join(' e ')}`
-            : `${dayPrefix}, no meio do expediente (${formatMinutesPt(openMin)}–${formatMinutesPt(closeMin)})`;
-        quietWindow = `Logo após abrir (${formatMinutesPt(openMin)}) ou início da tarde em dias úteis`;
+            ? isEn
+              ? `${dayPrefix}, ${windows.join(' and ')}`
+              : `${dayPrefix}, das ${windows.join(' e ')}`
+            : isEn
+              ? `${dayPrefix}, mid-hours (${fmt(openMin)}–${fmt(closeMin)})`
+              : `${dayPrefix}, no meio do expediente (${fmt(openMin)}–${fmt(closeMin)})`;
+        quietWindow = isEn
+          ? `Right after opening (${fmt(openMin)}) or early weekday afternoons`
+          : `Logo após abrir (${fmt(openMin)}) ou início da tarde em dias úteis`;
       } else if (isBar) {
         const night = clampWindow(19 * 60, 22 * 60 + 30, openMin, closeMin);
         peakHours = night
-          ? `Sextas e sábados, ${formatMinutesPt(night[0])}–${formatMinutesPt(night[1])}`
-          : `Fins de semana, entre ${formatMinutesPt(Math.max(openMin, closeMin - 240))} e ${formatMinutesPt(closeMin - 30)}`;
-        quietWindow = `Na abertura (${formatMinutesPt(openMin)}) ou de terça a quinta`;
+          ? isEn
+            ? `Fridays & Saturdays, ${fmt(night[0])}–${fmt(night[1])}`
+            : `Sextas e sábados, ${fmt(night[0])}–${fmt(night[1])}`
+          : isEn
+            ? `Weekends, ${fmt(Math.max(openMin, closeMin - 240))}–${fmt(closeMin - 30)}`
+            : `Fins de semana, entre ${fmt(Math.max(openMin, closeMin - 240))} e ${fmt(closeMin - 30)}`;
+        quietWindow = isEn
+          ? `At opening (${fmt(openMin)}) or Tuesday to Thursday`
+          : `Na abertura (${fmt(openMin)}) ou de terça a quinta`;
       } else if (isRestaurant) {
         const lunch = clampWindow(12 * 60, 14 * 60 + 15, openMin, closeMin);
         const dinner = clampWindow(19 * 60 + 30, 21 * 60 + 45, openMin, closeMin);
         const windows = [lunch, dinner]
           .filter((w): w is [number, number] => w !== null)
-          .map((w) => `${formatMinutesPt(w[0])}–${formatMinutesPt(w[1])}`);
+          .map((w) => `${fmt(w[0])}–${fmt(w[1])}`);
         peakHours =
           windows.length > 0
-            ? `${dayPrefix}, ${windows.join(' e ')}`
-            : `${dayPrefix}, dentro do horário de ${formatMinutesPt(openMin)} às ${formatMinutesPt(closeMin)}`;
+            ? isEn
+              ? `${dayPrefix}, ${windows.join(' and ')}`
+              : `${dayPrefix}, ${windows.join(' e ')}`
+            : isEn
+              ? `${dayPrefix}, within ${fmt(openMin)}–${fmt(closeMin)}`
+              : `${dayPrefix}, dentro do horário de ${fmt(openMin)} às ${fmt(closeMin)}`;
         quietWindow =
           lunch && openMin < 12 * 60
-            ? `Antes das 12h ou após as 14h30 em dias úteis`
-            : `Logo na abertura (${formatMinutesPt(openMin)})`;
+            ? isEn
+              ? 'Before 12:00 or after 14:30 on weekdays'
+              : 'Antes das 12h ou após as 14h30 em dias úteis'
+            : isEn
+              ? `Right at opening (${fmt(openMin)})`
+              : `Logo na abertura (${fmt(openMin)})`;
       } else if (isMarket) {
         const rush = clampWindow(9 * 60 + 30, 13 * 60, openMin, closeMin);
         peakHours = rush
-          ? `Sábados e domingos, ${formatMinutesPt(rush[0])}–${formatMinutesPt(rush[1])}`
-          : `${dayPrefix}, período da manhã`;
-        quietWindow = `Dias úteis entre ${formatMinutesPt(openMin)} e ${formatMinutesPt(Math.min(closeMin, openMin + 150))}`;
+          ? isEn
+            ? `Saturdays & Sundays, ${fmt(rush[0])}–${fmt(rush[1])}`
+            : `Sábados e domingos, ${fmt(rush[0])}–${fmt(rush[1])}`
+          : isEn
+            ? `${dayPrefix}, morning hours`
+            : `${dayPrefix}, período da manhã`;
+        quietWindow = isEn
+          ? `Weekdays between ${fmt(openMin)} and ${fmt(Math.min(closeMin, openMin + 150))}`
+          : `Dias úteis entre ${fmt(openMin)} e ${fmt(Math.min(closeMin, openMin + 150))}`;
       } else if (isCulture) {
         const rush = clampWindow(14 * 60, 17 * 60, openMin, closeMin);
         peakHours = rush
-          ? `${dayPrefix}, ${formatMinutesPt(rush[0])}–${formatMinutesPt(rush[1])}`
-          : `${dayPrefix}, período da tarde`;
-        quietWindow = `Manhãs de terça a sexta-feira, a partir das ${formatMinutesPt(openMin)}`;
+          ? isEn
+            ? `${dayPrefix}, ${fmt(rush[0])}–${fmt(rush[1])}`
+            : `${dayPrefix}, ${fmt(rush[0])}–${fmt(rush[1])}`
+          : isEn
+            ? `${dayPrefix}, afternoon hours`
+            : `${dayPrefix}, período da tarde`;
+        quietWindow = isEn
+          ? `Weekday mornings (Tue–Fri) from ${fmt(openMin)}`
+          : `Manhãs de terça a sexta-feira, a partir das ${fmt(openMin)}`;
       } else {
         const morning = clampWindow(9 * 60 + 30, 12 * 60, openMin, closeMin);
         const sunset = clampWindow(16 * 60, 18 * 60 + 30, openMin, closeMin);
         const windows = [morning, sunset]
           .filter((w): w is [number, number] => w !== null)
-          .map((w) => `${formatMinutesPt(w[0])}–${formatMinutesPt(w[1])}`);
+          .map((w) => `${fmt(w[0])}–${fmt(w[1])}`);
         peakHours =
           windows.length > 0
-            ? `${dayPrefix}, ${windows.join(' e ')}`
-            : `${dayPrefix}, das ${formatMinutesPt(openMin)} às ${formatMinutesPt(closeMin)}`;
-        quietWindow = `Início da manhã (${formatMinutesPt(openMin)}) em dias úteis`;
+            ? isEn
+              ? `${dayPrefix}, ${windows.join(' and ')}`
+              : `${dayPrefix}, ${windows.join(' e ')}`
+            : isEn
+              ? `${dayPrefix}, ${fmt(openMin)}–${fmt(closeMin)}`
+              : `${dayPrefix}, das ${fmt(openMin)} às ${fmt(closeMin)}`;
+        quietWindow = isEn
+          ? `Early weekday mornings (${fmt(openMin)})`
+          : `Início da manhã (${fmt(openMin)}) em dias úteis`;
       }
     }
   } else if (isCafe) {
-    peakHours = 'Fins de semana, 09h30–11h30 e 16h–18h30';
-    quietWindow = 'Início da manhã ou começo da tarde em dias úteis';
+    peakHours = isEn
+      ? 'Weekends, 09:30–11:30 and 16:00–18:30'
+      : 'Fins de semana, 09h30–11h30 e 16h–18h30';
+    quietWindow = isEn
+      ? 'Early morning or early weekday afternoons'
+      : 'Início da manhã ou começo da tarde em dias úteis';
   } else if (isBar) {
-    peakHours = 'Quinta a sábado, 19h–22h30';
-    quietWindow = 'Início da noite (18h–19h) ou terça e quarta-feira';
+    peakHours = isEn
+      ? 'Thursday to Saturday, 19:00–22:30'
+      : 'Quinta a sábado, 19h–22h30';
+    quietWindow = isEn
+      ? 'Early evening (18:00–19:00) or Tue–Wed'
+      : 'Início da noite (18h–19h) ou terça e quarta-feira';
   } else if (isRestaurant) {
-    peakHours = 'Sábados e domingos no almoço (12h–14h30) e jantar (19h30–21h30)';
-    quietWindow = 'Dias úteis antes das 12h ou entre 14h30 e 18h';
+    peakHours = isEn
+      ? 'Weekends for lunch (12:00–14:30) and dinner (19:30–21:30)'
+      : 'Sábados e domingos no almoço (12h–14h30) e jantar (19h30–21h30)';
+    quietWindow = isEn
+      ? 'Weekdays before 12:00 or between 14:30 and 18:00'
+      : 'Dias úteis antes das 12h ou entre 14h30 e 18h';
   } else if (isMarket) {
-    peakHours = 'Sábados e domingos pela manhã (09h30–13h)';
-    quietWindow = 'Manhãs de terça a sexta-feira';
+    peakHours = isEn
+      ? 'Saturday & Sunday mornings (09:30–13:00)'
+      : 'Sábados e domingos pela manhã (09h30–13h)';
+    quietWindow = isEn
+      ? 'Tuesday to Friday mornings'
+      : 'Manhãs de terça a sexta-feira';
   } else if (isCulture) {
-    peakHours = 'Sábados, domingos e feriados à tarde (14h–17h)';
-    quietWindow = 'Dias úteis pela manhã logo após a abertura';
+    peakHours = isEn
+      ? 'Weekends & holidays in the afternoon (14:00–17:00)'
+      : 'Sábados, domingos e feriados à tarde (14h–17h)';
+    quietWindow = isEn
+      ? 'Weekday mornings right after opening'
+      : 'Dias úteis pela manhã logo após a abertura';
   } else if (isHistoricCity) {
-    peakHours =
-      'Fins de semana prolongados, feriados nacionais e férias escolares (sexta a domingo)';
-    quietWindow =
-      'De terça a quinta-feira em baixa temporada, ideal para caminhar pelas ruas históricas com calma';
+    peakHours = isEn
+      ? 'Long weekends, national holidays & school breaks (Fri–Sun)'
+      : 'Fins de semana prolongados, feriados nacionais e férias escolares (sexta a domingo)';
+    quietWindow = isEn
+      ? 'Tuesday to Thursday in low season for peaceful walks through historic streets'
+      : 'De terça a quinta-feira em baixa temporada, ideal para caminhar pelas ruas históricas com calma';
   } else {
     peakHours = isAlwaysOpen
-      ? 'Acesso 24h; maior movimento aos fins de semana (09h–12h e 16h30–19h)'
-      : 'Fins de semana e fim de tarde (09h30–12h e 16h30–18h30)';
-    quietWindow = 'Manhãs de segunda a sexta-feira (07h30–10h30)';
+      ? isEn
+        ? '24h access; busiest on weekends (09:00–12:00 and 16:30–19:00)'
+        : 'Acesso 24h; maior movimento aos fins de semana (09h–12h e 16h30–19h)'
+      : isEn
+        ? 'Weekends & late afternoon (09:30–12:00 and 16:30–18:30)'
+        : 'Fins de semana e fim de tarde (09h30–12h e 16h30–18h30)';
+    quietWindow = isEn
+      ? 'Monday to Friday mornings (07:30–10:30)'
+      : 'Manhãs de segunda a sexta-feira (07h30–10h30)';
   }
 
   let bestSeason: string;
   if (isHistoricCity) {
-    bestSeason =
-      'Maio a setembro (estação seca em Minas Gerais): céu aberto, clima ameno e ruas mais secas para explorar ladeiras, igrejas e mirantes históricos.';
+    bestSeason = isEn
+      ? 'May to September (dry season in Minas Gerais): clear skies, mild weather, and drier cobblestone streets for exploring churches and viewpoints.'
+      : 'Maio a setembro (estação seca em Minas Gerais): céu aberto, clima ameno e ruas mais secas para explorar ladeiras, igrejas e mirantes históricos.';
   } else if (isOutdoor) {
-    bestSeason =
-      'Maio a setembro (estação seca em BH): céu limpo, clima ameno e melhor visibilidade. Entre outubro e março, dê preferência ao período da manhã.';
+    bestSeason = isEn
+      ? 'May to September (dry season in BH): clear skies, mild temperatures, and wide visibility. From October to March, morning visits are best.'
+      : 'Maio a setembro (estação seca em BH): céu limpo, clima ameno e melhor visibilidade. Entre outubro e março, dê preferência ao período da manhã.';
   } else if (isMarket || isCafe || isRestaurant || isBar || isCulture) {
-    bestSeason =
-      'O ano inteiro: ideal na estação seca (mai–set) e excelente refúgio nos dias quentes ou com chuvas de verão (out–mar).';
+    bestSeason = isEn
+      ? 'Year-round: great in the dry season (May–Sep) and an ideal indoor stop during warm or rainy summer afternoons (Oct–Mar).'
+      : 'O ano inteiro: ideal na estação seca (mai–set) e excelente refúgio nos dias quentes ou com chuvas de verão (out–mar).';
   } else {
-    bestSeason =
-      'Maio a setembro (estação seca e temperaturas amenas) garante dias mais estáveis para passeios pela cidade.';
+    bestSeason = isEn
+      ? 'May to September (dry, mild season) offers the most reliable weather for touring the city.'
+      : 'Maio a setembro (estação seca e temperaturas amenas) garante dias mais estáveis para passeios pela cidade.';
   }
 
   const count = place.userRatingCount ?? 0;
+  const locale = isEn ? 'en-US' : 'pt-BR';
   const popularityNote =
     count >= 15000
-      ? `Atração de alta procura (${count.toLocaleString('pt-BR')} avaliações)`
+      ? isEn
+        ? `High-demand landmark (${count.toLocaleString(locale)} reviews)`
+        : `Atração de alta procura (${count.toLocaleString(locale)} avaliações)`
       : count >= 2500
-        ? `Bastante visitado aos fins de semana (${count.toLocaleString('pt-BR')} avaliações)`
+        ? isEn
+          ? `Popular on weekends (${count.toLocaleString(locale)} reviews)`
+          : `Bastante visitado aos fins de semana (${count.toLocaleString(locale)} avaliações)`
         : null;
 
   return {
@@ -633,68 +807,4 @@ export function deriveTravelTips(place: TourPlace): TravelTips {
     bestSeason,
     popularityNote,
   };
-}
-
-export function buildPlaceNarrationSentences(
-  place: TourPlace,
-  stopNumber: number | null
-): string[] {
-  const tips = deriveTravelTips(place);
-  const sentences: string[] = [];
-
-  const isHistoricCity =
-    place.primaryType === 'locality' ||
-    Boolean(place.types?.includes('locality'));
-  const regionLabel = place.formattedAddress
-    .toLowerCase()
-    .includes('belo horizonte')
-    ? 'em Belo Horizonte'
-    : 'em Minas Gerais';
-
-  const introPrefix =
-    stopNumber !== null ? `Parada ${stopNumber}: ` : '';
-  if (isHistoricCity) {
-    sentences.push(
-      `${introPrefix}${place.displayName}, cidade histórica de Minas Gerais.`
-    );
-  } else {
-    const typeDesc = place.primaryTypeDisplayName
-      ? `, ${place.primaryTypeDisplayName.toLowerCase()} ${regionLabel}`
-      : ` ${regionLabel}`;
-    sentences.push(`${introPrefix}${place.displayName}${typeDesc}.`);
-  }
-
-  if (place.editorialSummary) {
-    const trimmed = place.editorialSummary.trim();
-    sentences.push(trimmed.endsWith('.') ? trimmed : `${trimmed}.`);
-  }
-
-  sentences.push(`Localizado em ${place.formattedAddress}.`);
-
-  if (place.rating != null) {
-    const ratingStr = place.rating.toFixed(1).replace('.', ',');
-    const countPart =
-      place.userRatingCount != null
-        ? `, com ${place.userRatingCount.toLocaleString('pt-BR')} avaliações registradas`
-        : '';
-    sentences.push(
-      `Este ponto turístico conta com nota ${ratingStr} de 5 no Google${countPart}.`
-    );
-  }
-
-  if (place.isOpenNow !== null && place.isOpenNow !== undefined) {
-    sentences.push(
-      place.isOpenNow
-        ? 'No momento, o local encontra-se aberto para visitação.'
-        : 'No momento, o local encontra-se fechado.'
-    );
-  }
-
-  sentences.push(
-    `Dica de viagem: os horários de pico costumam ser ${tips.peakHours}. Para aproveitar com mais calma, prefira ${tips.quietWindow.charAt(0).toLowerCase()}${tips.quietWindow.slice(1)}.`
-  );
-
-  sentences.push(`Melhor época para visitar: ${tips.bestSeason}`);
-
-  return sentences;
 }

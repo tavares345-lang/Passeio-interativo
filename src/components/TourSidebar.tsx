@@ -1,13 +1,16 @@
 import {CarFront, ChevronLeft, Loader2, MapPin, Star} from 'lucide-react';
 import React from 'react';
+import {UI_COPY} from '../i18n/translations';
 import {
   BH_AERIAL_FALLBACK_IMAGE,
   TOUR_CATEGORIES,
 } from '../services/placesTourService';
-import type {TourCategoryId, TourPlace} from '../types/tour';
+import type {AppLanguage, TourCategoryId, TourPlace} from '../types/tour';
 import {SearchBar} from './SearchBar';
 
 interface TourSidebarProps {
+  lang: AppLanguage;
+  onChangeLanguage: (lang: AppLanguage) => void;
   isOpen: boolean;
   onCollapse: () => void;
   activeCategory: TourCategoryId;
@@ -24,6 +27,8 @@ interface TourSidebarProps {
 }
 
 export const TourSidebar: React.FC<TourSidebarProps> = ({
+  lang,
+  onChangeLanguage,
   isOpen,
   onCollapse,
   activeCategory,
@@ -40,41 +45,74 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
 }) => {
   if (!isOpen) return null;
 
+  const copy = UI_COPY[lang];
   const biasCenter = places[0]?.location ?? null;
 
   return (
     <aside
-      aria-label="Roteiro de Belo Horizonte"
+      aria-label={copy.appTitle}
       className="pointer-events-auto flex max-h-[calc(100vh-7.5rem)] w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-white/12 bg-[#0E1114]/86 shadow-2xl backdrop-blur-md sm:w-[356px]"
     >
       {/* Header */}
-      <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 pt-4 pb-3.5">
+      <div className="flex items-start justify-between gap-2 border-b border-white/10 px-4 pt-4 pb-3.5">
         <div className="min-w-0">
           <h1 className="font-display text-lg font-semibold tracking-tight text-white">
-            Belo Horizonte 3D
+            {copy.appTitle}
           </h1>
           <p className="mt-0.5 text-xs text-slate-300">
-            Passeio aéreo interativo · Minas Gerais
+            {copy.sidebarSubtitle}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onCollapse}
-          title="Ocultar guia"
-          aria-label="Ocultar painel lateral"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </button>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div
+            role="group"
+            aria-label={copy.languageToggleAria}
+            className="flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5"
+          >
+            {(['pt', 'en'] as const).map((code) => {
+              const active = lang === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => onChangeLanguage(code)}
+                  aria-pressed={active}
+                  className={`font-mono rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition-colors focus-visible:outline-2 focus-visible:outline-sky-400 ${
+                    active
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {code}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={onCollapse}
+            title={copy.collapseSidebar}
+            aria-label={copy.collapseSidebar}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Search & Category Filter */}
       <div className="space-y-3 border-b border-white/10 px-4 py-3.5">
-        <SearchBar biasCenter={biasCenter} onSelectPlace={onAddSearchPlace} />
+        <SearchBar
+          lang={lang}
+          biasCenter={biasCenter}
+          onSelectPlace={onAddSearchPlace}
+        />
 
         <div
           role="tablist"
-          aria-label="Categorias de passeio"
+          aria-label={copy.sidebarSubtitle}
           className="flex flex-wrap gap-1 rounded-lg bg-white/6 p-1"
         >
           {TOUR_CATEGORIES.map((category) => {
@@ -92,7 +130,7 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
                     : 'text-slate-300 hover:bg-white/8 hover:text-white'
                 }`}
               >
-                {category.label}
+                {copy.categoryLabels[category.id]}
               </button>
             );
           })}
@@ -104,9 +142,7 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
         {isLoading ? (
           <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-center">
             <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-            <p className="text-sm text-slate-300">
-              Carregando pontos turísticos em Belo Horizonte...
-            </p>
+            <p className="text-sm text-slate-300">{copy.loadingPlaces}</p>
           </div>
         ) : errorMessage ? (
           <div className="rounded-lg border border-white/10 bg-white/5 p-4 text-center">
@@ -116,18 +152,24 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
               onClick={onRetry}
               className="mt-3 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold whitespace-nowrap text-slate-950 transition-colors hover:bg-sky-400"
             >
-              Tentar novamente
+              {copy.retry}
             </button>
           </div>
         ) : places.length === 0 ? (
           <div className="py-10 text-center text-sm text-slate-400">
-            Nenhum local encontrado para esta categoria.
+            {copy.emptyCategory}
           </div>
         ) : (
           <ol className="space-y-2">
             {places.map((place, index) => {
               const isSelected = place.id === selectedPlaceId;
               const numLabel = String(index + 1).padStart(2, '0');
+              const formattedRating =
+                place.rating != null
+                  ? lang === 'en'
+                    ? place.rating.toFixed(1)
+                    : place.rating.toFixed(1).replace('.', ',')
+                  : null;
               return (
                 <li key={place.id}>
                   <button
@@ -173,18 +215,18 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
                             {place.primaryTypeDisplayName}
                           </span>
                         )}
-                        {place.primaryTypeDisplayName && place.rating != null && (
+                        {place.primaryTypeDisplayName && formattedRating && (
                           <span aria-hidden="true" className="text-slate-500">
                             ·
                           </span>
                         )}
-                        {place.rating != null && (
+                        {formattedRating && (
                           <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-amber-300">
                             <Star
                               className="h-3 w-3 fill-amber-400 text-amber-400"
                               aria-hidden="true"
                             />
-                            {place.rating.toFixed(1).replace('.', ',')}
+                            {formattedRating}
                           </span>
                         )}
                       </div>
@@ -221,7 +263,7 @@ export const TourSidebar: React.FC<TourSidebarProps> = ({
           onClick={onOpenHostIntro}
           className="shrink-0 rounded-md border border-white/12 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-sky-400"
         >
-          Apresentação
+          {copy.aboutTransport}
         </button>
       </div>
     </aside>

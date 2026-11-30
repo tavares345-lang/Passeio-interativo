@@ -8,10 +8,12 @@ import {
 } from '@vis.gl/react-google-maps';
 import {AlertCircle, X} from 'lucide-react';
 import React, {useEffect, useRef, useState} from 'react';
+import {UI_COPY} from '../i18n/translations';
 import {checkQuotaError} from '../services/placesTourService';
-import type {RouteSegmentInfo, TourPlace} from '../types/tour';
+import type {AppLanguage, RouteSegmentInfo, TourPlace} from '../types/tour';
 
 interface CityMap2DFallbackProps {
+  lang: AppLanguage;
   initialCenter: {lat: number; lng: number};
   places: TourPlace[];
   selectedPlace: TourPlace | null;
@@ -47,9 +49,11 @@ const CameraPanSync: React.FC<{
 };
 
 const StreetViewOverlay: React.FC<{
+  lang: AppLanguage;
   place: TourPlace;
   onClose: () => void;
-}> = ({place, onClose}) => {
+}> = ({lang, place, onClose}) => {
+  const copy = UI_COPY[lang];
   const streetViewLib = useMapsLibrary('streetView');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoInstanceRef = useRef<google.maps.StreetViewPanorama | null>(null);
@@ -131,11 +135,10 @@ const StreetViewOverlay: React.FC<{
           <div className="max-w-sm rounded-xl border border-white/12 bg-[#14191F] p-5 text-center shadow-2xl">
             <AlertCircle className="mx-auto h-6 w-6 text-amber-400" />
             <p className="font-display mt-2 text-base font-semibold text-white">
-              Street View 360° indisponível neste ponto
+              {copy.streetViewUnavailableTitle}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-slate-300">
-              Não há imagens panorâmicas de rua exatamente nas coordenadas de{' '}
-              {place.displayName}.
+              {copy.streetViewUnavailableBody(place.displayName)}
             </p>
             <button
               type="button"
@@ -143,7 +146,7 @@ const StreetViewOverlay: React.FC<{
               className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400"
             >
               <X className="h-3.5 w-3.5" />
-              Voltar ao mapa aéreo
+              {copy.backToAerialMap}
             </button>
           </div>
         </div>
@@ -153,6 +156,7 @@ const StreetViewOverlay: React.FC<{
 };
 
 export const CityMap2DFallback: React.FC<CityMap2DFallbackProps> = ({
+  lang,
   initialCenter,
   places,
   selectedPlace,
@@ -213,7 +217,11 @@ export const CityMap2DFallback: React.FC<CityMap2DFallbackProps> = ({
       </GoogleMap>
 
       {streetViewOpen && selectedPlace && (
-        <StreetViewOverlay place={selectedPlace} onClose={onCloseStreetView} />
+        <StreetViewOverlay
+          lang={lang}
+          place={selectedPlace}
+          onClose={onCloseStreetView}
+        />
       )}
     </div>
   );

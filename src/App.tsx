@@ -1,16 +1,20 @@
 import {APIProvider, useMapsLibrary} from '@vis.gl/react-google-maps';
-import {AlertTriangle, Compass, Loader2, Pause, Play, Square, Volume2} from 'lucide-react';
+import {
+  AlertTriangle,
+  Compass,
+  Loader2,
+} from 'lucide-react';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {CityMap2DFallback} from './components/CityMap2DFallback';
 import {CityMap3D, type CityMap3DHandle} from './components/CityMap3D';
 import {PlaceInspectorCard} from './components/PlaceInspectorCard';
 import {TourControlDock} from './components/TourControlDock';
 import {TourSidebar} from './components/TourSidebar';
+import {TransportHostCard} from './components/TransportHostCard';
 import {
-  DEFAULT_TRANSPORT_HOST,
-  TransportHostCard,
-} from './components/TransportHostCard';
-import {useAudioGuide} from './hooks/useAudioGuide';
+  DEFAULT_TRANSPORT_HOST_BY_LANG,
+  UI_COPY,
+} from './i18n/translations';
 import {
   BH_AERIAL_FALLBACK_IMAGE,
   compute3DRouteSegment,
@@ -18,6 +22,7 @@ import {
   fetchTourPlacesByCategory,
 } from './services/placesTourService';
 import type {
+  AppLanguage,
   CameraPreset,
   CameraTelemetry,
   RouteSegmentInfo,
@@ -27,30 +32,50 @@ import type {
 } from './types/tour';
 
 const HOST_PROFILE_STORAGE_KEY = 'bh_tour_host_profile_v1';
+const LANG_STORAGE_KEY = 'bh_tour_lang_v1';
 
-function loadSavedHostProfile(): TransportHostProfile {
+function loadSavedLanguage(): AppLanguage {
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === 'en' || saved === 'pt') return saved;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'pt';
+}
+
+function loadSavedCustomHostProfile(): TransportHostProfile | null {
   try {
     const raw = window.localStorage.getItem(HOST_PROFILE_STORAGE_KEY);
-    if (!raw) return DEFAULT_TRANSPORT_HOST;
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<TransportHostProfile>;
+    if (
+      !parsed.organizationName &&
+      !parsed.driverName &&
+      !parsed.serviceTagline &&
+      !parsed.shortBio &&
+      !parsed.tourPrompt
+    ) {
+      return null;
+    }
+    const fallback = DEFAULT_TRANSPORT_HOST_BY_LANG.pt;
     return {
-      organizationName:
-        parsed.organizationName || DEFAULT_TRANSPORT_HOST.organizationName,
-      driverName: parsed.driverName || DEFAULT_TRANSPORT_HOST.driverName,
-      serviceTagline:
-        parsed.serviceTagline || DEFAULT_TRANSPORT_HOST.serviceTagline,
-      shortBio: parsed.shortBio || DEFAULT_TRANSPORT_HOST.shortBio,
-      tourPrompt: parsed.tourPrompt || DEFAULT_TRANSPORT_HOST.tourPrompt,
+      organizationName: parsed.organizationName || fallback.organizationName,
+      driverName: parsed.driverName || fallback.driverName,
+      serviceTagline: parsed.serviceTagline || fallback.serviceTagline,
+      shortBio: parsed.shortBio || fallback.shortBio,
+      tourPrompt: parsed.tourPrompt || fallback.tourPrompt,
     };
   } catch {
-    return DEFAULT_TRANSPORT_HOST;
+    return null;
   }
 }
 
-const API_KEY =
+const API_KEY = (
   import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
   (process.env.GOOGLE_MAPS_API_KEY as string) ||
-  '';
+  ''
+).trim();
 
 function detectHardware3DSupport(): boolean {
   try {
@@ -85,9 +110,12 @@ function detectHardware3DSupport(): boolean {
   }
 }
 
-const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
-  hardware3DSupported,
-}) => {
+const TourExperience: React.FC<{
+  hardware3DSupported: boolean;
+  lang: AppLanguage;
+  onChangeLanguage: (lang: AppLanguage) => void;
+}> = ({hardware3DSupported, lang, onChangeLanguage}) => {
+  const copy = UI_COPY[lang];
   const placesLib = useMapsLibrary('places');
   const routesLib = useMapsLibrary('routes');
 
@@ -98,12 +126,16 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
   const [streetViewOpen, setStreetViewOpen] = useState(false);
   const [webglNoticeDismissed, setWebglNoticeDismissed] = useState(false);
   const [hostIntroOpen, setHostIntroOpen] = useState(true);
-  const [hostProfile, setHostProfile] = useState<TransportHostProfile>(() =>
-    loadSavedHostProfile()
+  const [customHostProfile, setCustomHostProfile] =
+    useState<TransportHostProfile | null>(() => loadSavedCustomHostProfile());
+
+  const hostProfile = useMemo(
+    () => customHostProfile ?? DEFAULT_TRANSPORT_HOST_BY_LANG[lang],
+    [customHostProfile, lang]
   );
 
   const handleSaveHostProfile = useCallback((next: TransportHostProfile) => {
-    setHostProfile(next);
+    setCustomHostProfile(next);
     try {
       window.localStorage.setItem(
         HOST_PROFILE_STORAGE_KEY,
@@ -115,7 +147,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
   }, []);
 
   const handleResetHostProfile = useCallback(() => {
-    setHostProfile(DEFAULT_TRANSPORT_HOST);
+    setCustomHostProfile(null);
     try {
       window.localStorage.removeItem(HOST_PROFILE_STORAGE_KEY);
     } catch {
@@ -161,20 +193,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
     () => places.findIndex((p) => p.id === selectedPlaceId),
     [places, selectedPlaceId]
   );
-  const selectedPlace =
-    selectedIndex >= 0 ? places[selectedIndex] : null;
-
-  const audioGuide = useAudioGuide();
-
-  useEffect(() => {
-    if (
-      audioGuide.activePlaceId &&
-      selectedPlaceId !== audioGuide.activePlaceId
-    ) {
-      audioGuide.stop();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPlaceId]);
+  const selectedPlace = selectedIndex >= 0 ? places[selectedIndex] : null;
 
   const loadCategory = useCallback(
     async (categoryId: TourCategoryId) => {
@@ -186,7 +205,11 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
       setStreetViewOpen(false);
       setMobileInspectorOpen(false);
       try {
-        const fetched = await fetchTourPlacesByCategory(placesLib, categoryId);
+        const fetched = await fetchTourPlacesByCategory(
+          placesLib,
+          categoryId,
+          lang
+        );
         setPlaces(fetched);
         if (fetched.length > 0) {
           setSelectedPlaceId(fetched[0].id);
@@ -196,7 +219,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
             }, 350);
           }
           if (!fetched[0].detailsLoaded) {
-            void enrichPlaceDetails(fetched[0]).then((enriched) => {
+            void enrichPlaceDetails(fetched[0], lang).then((enriched) => {
               setPlaces((prev) =>
                 prev.map((item) => (item.id === enriched.id ? enriched : item))
               );
@@ -206,21 +229,19 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
           setSelectedPlaceId(null);
         }
       } catch {
-        setLoadError(
-          'Não foi possível carregar os pontos turísticos agora. Tente novamente.'
-        );
+        setLoadError(UI_COPY[lang].loadError);
       } finally {
         setIsLoadingPlaces(false);
       }
     },
-    [placesLib, viewDimension, cameraPreset]
+    [placesLib, viewDimension, cameraPreset, lang]
   );
 
   useEffect(() => {
     if (!placesLib) return;
     void loadCategory(activeCategory);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placesLib, activeCategory]);
+  }, [placesLib, activeCategory, lang]);
 
   const handleSelectPlace = useCallback(
     async (place: TourPlace, stopAutoPlay = true, openMobile = false) => {
@@ -236,18 +257,18 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
 
       if (viewDimension === '3d') {
         const heading =
-          ((places.findIndex((p) => p.id === place.id) * 47 + 25) % 360);
+          (places.findIndex((p) => p.id === place.id) * 47 + 25) % 360;
         map3dHandleRef.current?.flyToPlace(place, cameraPreset, heading);
       }
 
       if (!place.detailsLoaded) {
-        const enriched = await enrichPlaceDetails(place);
+        const enriched = await enrichPlaceDetails(place, lang);
         setPlaces((prev) =>
           prev.map((item) => (item.id === enriched.id ? enriched : item))
         );
       }
     },
-    [viewDimension, cameraPreset, places]
+    [viewDimension, cameraPreset, places, lang]
   );
 
   const handleAddSearchPlace = useCallback(
@@ -266,12 +287,12 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
         map3dHandleRef.current?.flyToPlace(searchedPlace, cameraPreset, 30);
       }
 
-      const enriched = await enrichPlaceDetails(searchedPlace);
+      const enriched = await enrichPlaceDetails(searchedPlace, lang);
       setPlaces((prev) =>
         prev.map((item) => (item.id === enriched.id ? enriched : item))
       );
     },
-    [viewDimension, cameraPreset]
+    [viewDimension, cameraPreset, lang]
   );
 
   const handlePrevStop = useCallback(() => {
@@ -341,20 +362,21 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
       const segment = await compute3DRouteSegment(
         routesLib,
         origin,
-        selectedPlace
+        selectedPlace,
+        lang
       );
       if (segment) {
         setRouteInfo(segment);
         setStreetViewOpen(false);
       } else {
-        setRouteError('Não foi possível calcular o trajeto entre os pontos.');
+        setRouteError(copy.routeUnavailable);
       }
     } catch {
-      setRouteError('Não foi possível calcular a rota. Tente novamente.');
+      setRouteError(copy.routeError);
     } finally {
       setIsComputingRoute(false);
     }
-  }, [routesLib, selectedPlace, places, selectedIndex]);
+  }, [routesLib, selectedPlace, places, selectedIndex, lang, copy]);
 
   const initialCenter = places[0]?.location ?? null;
 
@@ -379,6 +401,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
           />
         ) : (
           <CityMap2DFallback
+            lang={lang}
             initialCenter={initialCenter}
             places={places}
             selectedPlace={selectedPlace}
@@ -393,7 +416,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
         <div className="relative flex h-full w-full items-center justify-center">
           <img
             src={BH_AERIAL_FALLBACK_IMAGE}
-            alt="Vista aérea de Belo Horizonte ao pôr do sol"
+            alt={copy.appTitle}
             className="h-full w-full object-cover opacity-55"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0E1114] via-[#0E1114]/45 to-[#0E1114]/65" />
@@ -407,17 +430,17 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                   onClick={() => void loadCategory(activeCategory)}
                   className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400"
                 >
-                  Recarregar pontos turísticos
+                  {copy.reloadLandmarks}
                 </button>
               </>
             ) : (
               <>
                 <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
                 <p className="font-display text-base font-semibold text-white">
-                  Preparando o voo 3D sobre Belo Horizonte
+                  {copy.preparingFlight}
                 </p>
                 <p className="text-xs text-slate-300">
-                  Carregando pontos turísticos e relevo fotorrealista...
+                  {copy.preparingSubtext}
                 </p>
               </>
             )}
@@ -429,15 +452,13 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
       {!canUse3D && !webglNoticeDismissed && initialCenter && (
         <div className="pointer-events-auto absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-amber-400/30 bg-[#0E1114]/90 px-4 py-2 text-xs text-amber-200 shadow-lg backdrop-blur-md">
           <Compass className="h-4 w-4 shrink-0 text-amber-400" />
-          <span>
-            Relevo 3D requer aceleração WebGL2 por hardware. Exibindo mapa aéreo e Street View 360°.
-          </span>
+          <span>{copy.webglNotice}</span>
           <button
             type="button"
             onClick={() => setWebglNoticeDismissed(true)}
             className="font-medium text-white underline hover:text-amber-200"
           >
-            Fechar
+            {copy.close}
           </button>
         </div>
       )}
@@ -449,8 +470,16 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
           <div>
             {panelsVisible ? (
               <>
-                <div className={mobileInspectorOpen && selectedPlace ? 'hidden md:block' : 'block'}>
+                <div
+                  className={
+                    mobileInspectorOpen && selectedPlace
+                      ? 'hidden md:block'
+                      : 'block'
+                  }
+                >
                   <TourSidebar
+                    lang={lang}
+                    onChangeLanguage={onChangeLanguage}
                     isOpen={panelsVisible}
                     onCollapse={() => setPanelsVisible(false)}
                     activeCategory={activeCategory}
@@ -460,7 +489,9 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                     }}
                     places={places}
                     selectedPlaceId={selectedPlaceId}
-                    onSelectPlace={(p) => void handleSelectPlace(p, true, true)}
+                    onSelectPlace={(p) =>
+                      void handleSelectPlace(p, true, true)
+                    }
                     onAddSearchPlace={(p) => void handleAddSearchPlace(p)}
                     isLoading={isLoadingPlaces}
                     errorMessage={loadError}
@@ -472,6 +503,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                 {mobileInspectorOpen && selectedPlace && (
                   <div className="md:hidden">
                     <PlaceInspectorCard
+                      lang={lang}
                       place={selectedPlace}
                       stopNumber={selectedIndex >= 0 ? selectedIndex + 1 : null}
                       onClose={() => setMobileInspectorOpen(false)}
@@ -487,7 +519,6 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                         setIsAutoPlaying(false);
                         setStreetViewOpen((prev) => !prev);
                       }}
-                      audioGuide={audioGuide}
                     />
                   </div>
                 )}
@@ -500,49 +531,8 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                   className="pointer-events-auto flex items-center gap-2 rounded-xl border border-white/12 bg-[#0E1114]/86 px-4 py-2.5 text-sm font-medium text-white shadow-xl backdrop-blur-md transition-colors hover:bg-[#171C22]"
                 >
                   <Compass className="h-4 w-4 text-sky-400" />
-                  <span className="font-display">Belo Horizonte 3D</span>
+                  <span className="font-display">{copy.appTitle}</span>
                 </button>
-
-                {audioGuide.status !== 'idle' && (
-                  <div className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-sky-400/25 bg-[#0E1114]/88 px-3 py-2 text-xs text-slate-200 shadow-xl backdrop-blur-md">
-                    <Volume2
-                      className="h-3.5 w-3.5 text-sky-400"
-                      aria-hidden="true"
-                    />
-                    <span className="font-mono text-[11px] text-sky-300 tabular-nums">
-                      {audioGuide.currentSentenceIndex + 1}/
-                      {audioGuide.totalSentences}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={
-                        audioGuide.status === 'playing'
-                          ? audioGuide.pause
-                          : audioGuide.resume
-                      }
-                      aria-label={
-                        audioGuide.status === 'playing'
-                          ? 'Pausar narração'
-                          : 'Continuar narração'
-                      }
-                      className="rounded p-1 text-white hover:bg-white/10"
-                    >
-                      {audioGuide.status === 'playing' ? (
-                        <Pause className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={audioGuide.stop}
-                      aria-label="Parar narração"
-                      className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white"
-                    >
-                      <Square className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -551,6 +541,7 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
           {panelsVisible && selectedPlace && (
             <div className="hidden md:block">
               <PlaceInspectorCard
+                lang={lang}
                 place={selectedPlace}
                 stopNumber={selectedIndex >= 0 ? selectedIndex + 1 : null}
                 onClose={() => setSelectedPlaceId(null)}
@@ -566,7 +557,6 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
                   setIsAutoPlaying(false);
                   setStreetViewOpen((prev) => !prev);
                 }}
-                audioGuide={audioGuide}
               />
             </div>
           )}
@@ -575,6 +565,8 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
         {/* Bottom Dock */}
         <div className="flex justify-center">
           <TourControlDock
+            lang={lang}
+            onChangeLanguage={onChangeLanguage}
             currentIndex={selectedIndex}
             totalStops={places.length}
             currentPlaceName={selectedPlace?.displayName ?? null}
@@ -610,6 +602,8 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
       </div>
 
       <TransportHostCard
+        lang={lang}
+        onChangeLanguage={onChangeLanguage}
         isOpen={hostIntroOpen}
         profile={hostProfile}
         onSaveProfile={handleSaveHostProfile}
@@ -622,7 +616,22 @@ const TourExperience: React.FC<{hardware3DSupported: boolean}> = ({
 
 export default function App() {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [lang, setLang] = useState<AppLanguage>(() => loadSavedLanguage());
   const hardware3DSupported = useMemo(() => detectHardware3DSupport(), []);
+  const copy = UI_COPY[lang];
+
+  const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
+    setLang(nextLang);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+  }, [lang]);
 
   useEffect(() => {
     const handleQuota = () => setQuotaExceeded(true);
@@ -659,17 +668,44 @@ export default function App() {
 
       {!API_KEY ? (
         <div className="flex flex-1 items-center justify-center p-6 text-center">
-          <div className="max-w-md rounded-xl border border-white/12 bg-white/5 p-6">
-            <h1 className="font-display text-lg font-semibold text-white">
-              Chave da Google Maps Platform não configurada
+          <div className="max-w-md rounded-xl border border-white/12 bg-white/5 p-6 text-left">
+            <div className="mb-3 flex justify-end">
+              <div
+                role="group"
+                aria-label={copy.languageToggleAria}
+                className="flex items-center rounded-lg border border-white/10 bg-white/5 p-0.5"
+              >
+                {(['pt', 'en'] as const).map((code) => {
+                  const active = lang === code;
+                  return (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => handleChangeLanguage(code)}
+                      aria-pressed={active}
+                      className={`font-mono rounded-md px-2 py-0.5 text-[11px] font-semibold uppercase transition-colors ${
+                        active
+                          ? 'bg-sky-500 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <h1 className="font-display text-center text-lg font-semibold text-white">
+              {copy.missingKeyTitle}
             </h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Configure a variável de ambiente{' '}
-              <code className="font-mono text-sky-300">
-                VITE_GOOGLE_MAPS_API_KEY
-              </code>{' '}
-              para carregar o passeio 3D por Belo Horizonte.
+            <p className="mt-2 text-center text-sm text-slate-300">
+              {copy.missingKeyIntro}
             </p>
+            <ol className="mt-4 space-y-1.5 border-t border-white/10 pt-4 text-xs leading-relaxed text-slate-300">
+              <li>1. {copy.missingKeyStep1}</li>
+              <li>2. {copy.missingKeyStep2}</li>
+              <li>3. {copy.missingKeyStep3}</li>
+            </ol>
           </div>
         </div>
       ) : (
@@ -681,7 +717,11 @@ export default function App() {
             region="BR"
             libraries={libraries}
           >
-            <TourExperience hardware3DSupported={hardware3DSupported} />
+            <TourExperience
+              hardware3DSupported={hardware3DSupported}
+              lang={lang}
+              onChangeLanguage={handleChangeLanguage}
+            />
           </APIProvider>
         </div>
       )}
